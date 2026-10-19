@@ -21,7 +21,8 @@
   avec leurs caractéristiques (niveau, vitesses, PV). Vus et ciblés en jeu lors d'un premier essai ;
   l'envoi des PV, ajouté depuis, reste à vérifier.
 - Combat au corps à corps contre les monstres : approche, coups (chance de toucher, dégâts selon la
-  classe), mort, expérience et montée de niveau, cadavre puis réapparition. Les monstres frappés
+  classe), mort, expérience et montée de niveau (caractéristiques, PV et PM selon GrowUpFactor), cadavre
+  puis réapparition. Les monstres frappés
   ripostent et poursuivent leur agresseur ; mort du joueur et résurrection au village. Butin : or et
   objets au sol, ramassage. Équipement : armes et armures portées (restrictions, deux mains), comptées
   dans les dégâts et la défense, visibles des autres joueurs ; déplacement dans l'inventaire. Potions
@@ -29,7 +30,8 @@
   aller-retour, destination) ; patrouille des monstres. Résurrection au point de la dernière région sûre
   traversée ; piles d'objets séparées, réunies, détruites. Compétences : apprentissage et amélioration
   chez les instructeurs, points de compétence, lancement ; dégâts, zones, renforcements et
-  affaiblissements, dégâts sur la durée, soins, passives. Banque du compte (objets, argent) et échange
+  affaiblissements, dégâts sur la durée, soins, passives ; états spéciaux (étourdissement, sommeil,
+  ralentissement…), coups critiques, blocage, dégâts changés en PV ou PM. Banque du compte (objets, argent) et échange
   entre joueurs. Quêtes : prise, progression (monstres, objets de quête), fin et récompenses, abandon. Voir
   [[Protocole réseau|FR-Protocole-reseau]].
 - Extensions ArchRust, côté serveur : négociation de capacités et messages d'AddOn (murmure, `SAY`).
@@ -48,8 +50,7 @@
 1. Valider la création complète d'un personnage en jeu.
 2. Vérifier la visibilité entre joueurs avec deux vrais clients.
 3. Fonctions des PNJ : téléportation ; agrandissement de la banque ; quêtes à objets d'interaction.
-4. Compétences : états spéciaux (étourdissement…), renvois de dégâts, critiques, groupes ; maîtrises.
-   Croissance des PV et PM avec le niveau (GrowUpFactor).
+4. Compétences : renvoi de dégâts à l'attaquant, compétences des monstres, groupes ; maîtrises.
 5. Combat : dégâts élémentaires des objets. Objets : raffinage, conversion.
 6. Discussion, groupes, guildes.
 7. Reconnexion automatique (type 0x63).

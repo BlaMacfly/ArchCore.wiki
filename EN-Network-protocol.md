@@ -211,6 +211,17 @@ system message; experience is counted per level (`LevelUpExp.txt`), and a level 
 AGPMCHARACTER **op 5**. Only templates whose type has the "attackable" (0x10000) and "targetable"
 (0x20000) bits can be targeted: ambient creatures (type 8: roosters, hens…) cannot.
 
+**Growth with level.** A player's factors follow their level according to `GrowUpFactor.txt` (table
+`growup_factor`): one block per template (header line = TID, then one line per level, 1 to 121), as
+absolute values. The level's line replaces the template's stats (STR, DEX, CON, WIS, INT), maximum HP,
+MP and SP, and physical defense (`AC`); charisma, accuracy, evasion and damage replace it only when they
+are not zero (they are zero throughout the file), and resistances are not read. Beyond the last level,
+the last line applies; a template without a block uses the block of a playable template of the same race
+and class. A new character gets the HP, MP and SP of its level. On every level up and on `/level`, the
+factors are recomputed (growth, equipment, skill effects), HP and MP are refilled, then sent (op 1,
+field 7). A human warrior thus goes from 120 HP and 32 MP at level 1 to 456 HP and 108 MP at level 25
+(the template alone gave 90 and 46 at any level).
+
 **Monster retaliation.** A monster that is hit remembers its attacker (cumulative damage, forgotten 30 s
 after the last hit) and, every 500 ms, targets whoever dealt it the most damage among living players
 within 5000 units. It walks to them with AGPMOPTIMIZEDCHARMOVE (field 0 = the monster's CID), then hits
@@ -356,8 +367,30 @@ factors). An effect that would kill a monster whose caster left leaves it at 1 H
 **Passives.** A passive skill (units digit of `attribute` at 9) sets an endless effect while it is known;
 it is recomputed on entering the world, on learning and on upgrading.
 
-Still to do: special states (stun, state-based slows…), damage reflection and absorption, combat effects
-(criticals, skill block), dispels and party skills.
+**Special states.** The `special_status` column of `SKILL_SPEC.txt` holds codes separated by ";" (those
+from 1000 up set something else): 1 stun, 2 freeze, 3 slow, 4 invincible, 8 stun protection, 9 halt (no
+skill and no attack), 10 invisible, 12 and 13 invincible to normal attacks or to skills, 14 and 15 skills or
+attacks forbidden, 16 sleep, 20 hold, 22 fear… They are carried by the skill's effect. On a target they take
+hold with the `skill_rate` chance (always without it; stun protection removes a stun with its own chance)
+and last `stun_time` ms for a stun, otherwise `duration`; the effect lasts the longer of the two. On the
+caster they always take hold. A character's state is the union of its effects' states; on every change,
+AGPMCHARACTER **op 1** (ID in field 1, bits in field 17, u64: 0x1 stunned, 0x2 frozen, 0x4 slowed,
+0x8 invincible, 0x200 invisible, 0x80000000 skills forbidden, 0x100000000 attacks forbidden,
+0x200000000 asleep, 0x10000000000 held…) goes to the players who see it. A stunned, frozen or sleeping
+monster neither moves nor strikes; a held one does not chase; under "attacks forbidden" or fear it does not
+strike; a hit wakes it up. A player under these states cannot attack or cast; monsters leave an invincible
+or invisible player alone.
+
+**Combat effects.** Skills whose `melee_attack` is 106, 109 or 110 add `skill_rate` to the critical hit
+chance and `critical` to critical damage (percent of normal damage, at least 100): a critical normal hit goes
+out with result 6. `reflect_melee_attack` 2 (shield, like Defense Hold) adds `skill_rate` to the chance of
+blocking a monster's hit, as does `point.physical_block` (80 % at most): result 9, no damage. Invincible to
+normal attacks, the player evades (result 7). `convert_type` 1 or 2 turns a hit taken into HP or MP given
+back (chance `skill_rate`, otherwise `special_status_rate`; share `damage_convert_hp` or
+`damage_convert_mp` of the damage): result 1, then the player's factors (op 1, field 7).
+
+Still to do: reflecting damage back to the attacker, ignored defense (bits 4 and 8 of
+`reflect_melee_attack`), skill criticals, dispels and party skills; monsters do not cast skills yet.
 
 ## Bank (types 0x36, 0x04 and 0x02)
 
