@@ -12,7 +12,7 @@ named by `ARCHCORE_CONF_DIR` (see [[Configuration|EN-Configuration]]).
 | `archcore decrypt [source] [destination]` | Decrypts `Game/ini` (RC4, MD5("1111")) into `data/client-ini` |
 | `archcore import [folder] [--server folder]` | Imports `data/client-ini` into `archcore_world` (CP949 → UTF-8) and the ground height from the Game folder's `world/b*x.ma2` (`map_height`, a few minutes); with the original server tables (`--server`, or `data/server-ini` if it exists), also imports monster spawns and the server map; finally applies the `content/*.sql` content layer and records each source in `import_run` |
 | `archcore content` | Applies the `content/*.sql` content layer to the world database again, without reimporting (see [[Database\|EN-Database]]) |
-| `archcore sim client\|move\|shop\|addon\|lang\|combat\|equip\|potion\|scroll\|patrol\|bag\|skill\|effects\|bank\|portal\|guild\|gm\|trade\|quest\|mobskill\|counter\|partyskill\|mastery …` | Simulated clients (see below) |
+| `archcore sim client\|move\|shop\|addon\|lang\|combat\|equip\|potion\|scroll\|patrol\|bag\|skill\|effects\|bank\|portal\|guild\|guildlead\|guildmark\|guildbattle\|guildrelation\|guildwarehouse\|guildstage\|gm\|trade\|quest\|mobskill\|counter\|partyskill\|mastery …` | Simulated clients (see below) |
 | `archcore i18n strings [Game]` | Lists the texts still in English in `data/i18n/pending-en.json` |
 | `archcore i18n coverage [Game]` | Measures how much of `ini_fr` is translated |
 | `archcore i18n apply [--ascii] [--dry]` | Applies the translation memory to the client (see [[Translation|EN-Translation]]) |
@@ -157,6 +157,69 @@ disbanding (wrong password refused). `sim refusal` (GmTest, SimA) ticks GmTest's
 factors received, refused above 10, back to ×1) and `/additem` (potions added, unknown TID refused), then
 destroys the stack.
 
+## Guild tests
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim guildlead [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildmark [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildbattle [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildrelation [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildwarehouse [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildstage setup|present|chef|dissoudre|guerre-prep|guerre-defi|guerre-refus|relation-prep|relation-repond|relation-demande|entrepot-prep [seconds]
+```
+
+These scenarios (`tools/sim/guilds.rs`) create helper accounts `simg01`… (password equal to the name) in the
+test database when needed, to reach the head counts Archonia requires. `sim guildlead` (GmTest master, SimA,
+18 helper accounts: 20 members) checks the guild list (page, search, guild not found: code 47), enlarging (not
+enough gold: code 44, then 60 places for 1,000,000 coins), SimA's appointment refused at level 1 then accepted
+(op 48, sub-op 2 → 3 → 4 → 8), removing that rank, the handover (5 → 6 → 7 → 8: GmTest rank 1, SimA master),
+the ranks read again on reconnecting and the disbanding by the new master. `sim guildmark` (GmTest, SimA,
+9 helper accounts) checks the guild mark: nothing under 10 members, missing background (code 58), not enough
+gold (code 57), purchase (60,000 coins) broadcast to the guild and in the links, a second guild asking for the
+same mark (code 59) then buying it anyway (op 33), the mark read again on reconnecting. `sim guildbattle` (GmTest and SimA, each master of a 10-member
+guild; the test server needs a short `Guild.BattleReadySeconds`, 10 for instance) checks guild battles:
+unknown guild (code 27), levels too low (code 22, 100 as the second number), challenge refused (op 15, code 28,
+then op 17, code 30), challenge accepted (op 16), cancelling too late (code 31), no hit before the start, start
+(op 21), clock (op 22), an enemy killed (op 23: 1 point), surrender (op 24 → op 25: results 4 and 5, record
+op 12), cancelling during the battle (op 18 → 19), victory by the enemy master's death (results 1 and 3), record
+read again on reconnecting and battles refused by option (code 43). `sim guildrelation` (GmTest and SimA,
+38 helper accounts) checks alliances and hostilities: unknown guild (0x3c), not enough members (0x42), request
+refused (op 34 → 35, 0x44) then accepted (op 36 on both sides, roles 2 and 1, details op 44), already allied
+(0x3e), hostility towards an ally (0x4b), leaving (op 37: 0x47, and 0x49 for the other one as the alliance is
+dissolved), hostility refused (op 38 → 39, 0x52) then accepted (op 40, details op 45), already hostile (0x4c),
+truce refused (op 41 → 39, 0x57) then accepted (op 43, 0x59), hostility read again on reconnecting and removed by
+disbanding. `sim guildwarehouse` (GmTest master, SimA, 8 helper accounts) checks the guild warehouse at Holly:
+keeper grant (function 35, op 3), refusal under 10 members (0x5f), opening (op 0, op 1 result 2), depositing a stack
+(op 5 → status 53, cell in field 7) and 1000 coins (op 3), a member's rights (no withdrawal), a member's money
+deposit seen by both, disbanding refused (0x60), read again on reconnecting, taking the stack back (op 6, gone for
+the other one) and the money (op 4), expansion refused (result 4). `sim guildstage`
+prepares ArchRust screenshots: `setup` creates SimLead (GmTest master, SimA level 20, 18 helper accounts) and
+leaves the guild in place; `present` keeps SimA in the game, accepting appointments and handovers; `chef`
+brings GmTest in, who offers SimA the sub-master rank then the guild; `dissoudre` disbands SimLead (and SimWarB); `guerre-prep` creates SimLead (GmTest) and SimWarB (SimA), 10
+members each; `guerre-defi` has GmTest challenge SimWarB after `seconds`, wait for the start then surrender;
+`guerre-refus` has GmTest refuse the challenges received for `seconds`; `relation-prep` like `guerre-prep` with
+20 members per guild; `relation-repond` has GmTest accept alliances, hostilities and truces for `seconds`;
+`relation-demande` has GmTest declare SimWarB hostile after `seconds`; `entrepot-prep` (after `guerre-prep`) takes
+SimA to Holly, who deposits a stack and 1000 coins in SimWarB's warehouse and keeps another stack.
+
+## Player-versus-player zones, reconnection and /last_refine tests
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim pvp [user] [pass] [character]
+ARCHCORE_CONF_DIR=config/test archcore sim reconnect [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim lastrefine [user] [pass] [character]
+```
+
+`sim pvp` (GM account `gmtest`) hits a Green Worm north of Anchorville then stands at the Tullan city portal:
+its request is ignored in combat, granted ten seconds after the last hit; it travels to the guild arena (a
+player-versus-player zone), from where "Return" (op 7) brings it back to the Tullan portal; op 7 is refused
+from an ordinary portal. `sim reconnect` (GmTest, SimA): key received on entry, GmTest's connection dropped
+without leaving the world (SimA still sees it), resumption refused with a wrong key, accepted with the right
+one (new key, view sent again, command on the new connection), then a second drop: GmTest leaves the world
+after 60 s and the resumption is refused (about 70 s). `sim lastrefine` (GmTest) checks that `/last_refine` is
+refused before any refine, refines recipe 4013, runs it again with `/last_refine`, then gets result 1
+(missing ingredients).
+
 ## Quests test
 
 ```bash
@@ -223,6 +286,27 @@ sets the stone (op 7, result 0) then an attack prayer stone (rune, op 8, result 
 (result 2), gets the quote then refines 100 Breath Elemental Stones into 10 Gale Elemental Stones (recipe 4013,
 5000 gold), refines the recipe again by its id (op 6), is refused without ingredients (result 1), then refines a
 White Wing Dagger and its stones (recipe 183) into a dagger with one option.
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim heroic [user] [pass] [character]
+ARCHCORE_CONF_DIR=config/test archcore sim divide [userA passA charA userB passB charB]
+ARCHCORE_CONF_DIR=config/test archcore sim dispel [user] [pass] [character]
+ARCHCORE_CONF_DIR=config/test archcore sim ignore [user] [pass] [character]
+ARCHCORE_CONF_DIR=config/test archcore sim rune [user] [pass] [character]
+ARCHCORE_CONF_DIR=config/test archcore sim trigger [user] [pass] [character]
+```
+
+Skills and items (`tools/sim/competences.rs`, GmTest, GM account; skills and items set in the database, then
+removed). `sim heroic` goes to levels 89, 100 and 120 and reads the heroic points ("dirt" factors, index 7: 0,
+21, 71), earns 300 charisma points with `/charisma 300` (status 4) and reads them back after logging in again.
+`sim divide` gives GmTest Martyr's Mark level 7, forms a party with SimA and casts the skill (effect on both); a
+Green Worm hits SimA and GmTest takes 40 % of the hit (AGPMCHARACTER op 1). `sim dispel` puts Blade Sting level
+10 on a Green Worm, then Antimagic (level 100 for its 500 MP) removes it (AGPMSKILL op 5) long before its 33 s.
+`sim ignore` sets a water stone into a Short Sword in the database: against a worm with 50 % resistance, the
+water part of a hit is 3, then 4 under Stunner level 20 (48 % of resistances ignored). `sim rune` sets an ice
+prayer stone (TID 588) in the database and hits until Cold Prayer Stone <Small> fires (AGPMSKILL op 8, ice
+damage, then op 4: slow). `sim trigger` gives the sword option 5658 (28 % chance to stun for 3 s) and hits until
+a worm is stunned (field 17), the state lifting 3 s later.
 
 ## ArchRust extensions test
 

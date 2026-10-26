@@ -12,7 +12,7 @@ dossier désigné par `ARCHCORE_CONF_DIR` (voir [[Configuration|FR-Configuration
 | `archcore decrypt [source] [destination]` | Déchiffre `Game/ini` (RC4, MD5(« 1111 »)) vers `data/client-ini` |
 | `archcore import [dossier] [--server dossier]` | Importe `data/client-ini` dans `archcore_world` (CP949 → UTF-8) et la hauteur du sol depuis `world/b*x.ma2` du dossier Game (`map_height`, quelques minutes) ; avec les tables du serveur d'origine (`--server`, ou `data/server-ini` s'il existe), importe aussi les apparitions de monstres et la carte serveur ; applique enfin la couche de contenu `content/*.sql` et note chaque source dans `import_run` |
 | `archcore content` | Réapplique la couche de contenu `content/*.sql` à la base monde, sans réimporter (voir [[Base de données\|FR-Base-de-donnees]]) |
-| `archcore sim client\|move\|shop\|addon\|lang\|combat\|equip\|potion\|scroll\|patrol\|bag\|skill\|effects\|bank\|portal\|guild\|gm\|trade\|quest\|mobskill\|counter\|partyskill\|mastery …` | Clients simulés (voir plus bas) |
+| `archcore sim client\|move\|shop\|addon\|lang\|combat\|equip\|potion\|scroll\|patrol\|bag\|skill\|effects\|bank\|portal\|guild\|guildlead\|guildmark\|guildbattle\|guildrelation\|guildwarehouse\|guildstage\|gm\|trade\|quest\|mobskill\|counter\|partyskill\|mastery …` | Clients simulés (voir plus bas) |
 | `archcore i18n strings [Game]` | Liste les textes encore en anglais dans `data/i18n/pending-en.json` |
 | `archcore i18n coverage [Game]` | Mesure la part déjà traduite de `ini_fr` |
 | `archcore i18n apply [--ascii] [--dry]` | Applique la mémoire de traduction au client (voir [[Traduction|FR-Traduction]]) |
@@ -160,6 +160,70 @@ ne reçoit rien. `sim gm` (compte MJ `gmtest`) vérifie `/speed` (course ×5
 dans les facteurs reçus, refus au-delà de 10, retour à ×1) et `/additem` (potions ajoutées, TID inconnu
 refusé), puis détruit la pile.
 
+## Test des guildes
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim guildlead [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildmark [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildbattle [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildrelation [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildwarehouse [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim guildstage setup|present|chef|dissoudre|guerre-prep|guerre-defi|guerre-refus|relation-prep|relation-repond|relation-demande|entrepot-prep [secondes]
+```
+
+Ces scénarios (`tools/sim/guilds.rs`) créent au besoin des comptes d'appoint `simg01`… (mot de passe identique
+au nom) dans la base de test, pour atteindre les effectifs qu'exige Archonia. `sim guildlead` (GmTest chef,
+SimA, 18 comptes d'appoint : 20 membres) vérifie la liste des guildes (page, recherche, guilde introuvable :
+code 47), l'agrandissement (or insuffisant : code 44, puis 60 places pour 1 000 000 pièces), la nomination de
+SimA refusée au niveau 1 puis acceptée (op 48, sous-op 2 → 3 → 4 → 8), le retrait de ce rang, la passation
+(5 → 6 → 7 → 8 : GmTest rang 1, SimA chef), les rangs relus à la reconnexion et la dissolution par le nouveau
+chef. `sim guildmark` (GmTest, SimA, 9 comptes d'appoint) vérifie l'emblème : rien sous 10 membres, fond
+manquant (code 58), or insuffisant (code 57), achat (60 000 pièces) annoncé à la guilde et dans les liens,
+une seconde guilde qui demande le même emblème (code 59) puis l'achète malgré tout (op 33), l'emblème relu à
+la reconnexion. `sim guildbattle` (GmTest et SimA, chacun chef d'une guilde de 10 membres ; le serveur d'essai
+doit avoir un `Guild.BattleReadySeconds` court, 10 par exemple) vérifie les combats de guildes : guilde inconnue
+(code 27), niveaux insuffisants (code 22, 100 en deuxième nombre), défi refusé (op 15, code 28, puis op 17,
+code 30), défi accepté (op 16), annulation trop tardive (code 31), aucun coup avant le début, début (op 21),
+horloge (op 22), un adversaire tué (op 23 : 1 point), abandon (op 24 → op 25 : résultats 4 et 5, bilan op 12),
+annulation en plein combat (op 18 → 19), victoire par la mort du chef adverse (résultats 1 et 3), bilan relu à
+la reconnexion et refus des combats par option (code 43). `sim guildrelation` (GmTest et SimA, 38 comptes
+d'appoint) vérifie les alliances et les hostilités : guilde inconnue (0x3c), effectif insuffisant (0x42),
+demande refusée (op 34 → 35, 0x44) puis acceptée (op 36 des deux côtés, rôles 2 et 1, détails op 44), déjà
+alliées (0x3e), hostilité envers une alliée (0x4b), départ (op 37 : 0x47, et 0x49 pour l'autre, l'alliance
+étant dissoute), hostilité refusée (op 38 → 39, 0x52) puis acceptée (op 40, détails op 45), déjà hostiles (0x4c),
+trêve refusée (op 41 → 39, 0x57) puis acceptée (op 43, 0x59), hostilité relue à la reconnexion et retirée par
+la dissolution. `sim guildwarehouse` (GmTest chef, SimA, 8 comptes d'appoint) vérifie l'entrepôt de guilde chez
+Holly : accord du gardien (fonction 35, op 3), refus sous 10 membres (0x5f), ouverture (op 0, op 1 résultat 2),
+dépôt d'une pile (op 5 → statut 53, case au champ 7) et de 1000 pièces (op 3), droits d'un membre (pas de
+retrait), dépôt d'argent d'un membre vu des deux, dissolution refusée (0x60), relecture à la reconnexion, reprise
+de la pile (op 6, partie chez l'autre) et de l'argent (op 4), agrandissement refusé (résultat 4). `sim guildstage` prépare les captures d'ArchRust : `setup` crée SimLead (GmTest chef, SimA
+niveau 20, 18 comptes d'appoint) et laisse la guilde en place ; `present` garde SimA en jeu, qui accepte
+nominations et passations ; `chef` fait entrer GmTest, qui propose à SimA d'être second puis de diriger la
+guilde ; `dissoudre` dissout SimLead (et SimWarB) ; `guerre-prep` crée SimLead (GmTest) et SimWarB (SimA), 10 membres
+chacune ; `guerre-defi` fait défier SimWarB par GmTest après `secondes`, attendre le début puis abandonner ;
+`guerre-refus` fait refuser par GmTest les défis reçus pendant `secondes` ; `relation-prep` comme `guerre-prep`
+avec 20 membres par guilde ; `relation-repond` fait accepter par GmTest alliances, hostilités et trêves
+pendant `secondes` ; `relation-demande` fait déclarer SimWarB hostile par GmTest après `secondes` ; `entrepot-prep` (après `guerre-prep`)
+emmène SimA chez Holly, qui dépose une pile et 1000 pièces dans l'entrepôt de SimWarB et garde une autre pile.
+
+## Test des zones de combat, de la reconnexion et de /last_refine
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim pvp [compte] [mdp] [personnage]
+ARCHCORE_CONF_DIR=config/test archcore sim reconnect [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim lastrefine [compte] [mdp] [personnage]
+```
+
+`sim pvp` (compte MJ `gmtest`) frappe un Ver vert au nord d'Anchorville puis se place au portail de la cité de
+Tullan : sa demande est ignorée en combat, accordée dix secondes après le dernier coup ; il part pour l'arène
+de guilde (zone de combat entre joueurs), d'où « Retour » (op 7) le ramène au portail de Tullan ; l'op 7 est
+refusée depuis un portail ordinaire. `sim reconnect` (GmTest, SimA) : clé reçue à l'entrée, coupure de
+GmTest sans départ du monde (SimA le voit toujours), reprise refusée avec une mauvaise clé, acceptée avec la
+bonne (nouvelle clé, vue renvoyée, commande sur la nouvelle connexion), puis seconde coupure : GmTest quitte
+le monde au bout de 60 s et la reprise est refusée (environ 70 s). `sim lastrefine` (GmTest) vérifie le refus
+de `/last_refine` avant tout raffinage, raffine la recette 4013, la relance par `/last_refine`, puis obtient
+le résultat 1 (ingrédients manquants).
+
 ## Test des quêtes
 
 ```bash
@@ -228,6 +292,27 @@ réussite), sertit la pierre (op 7, résultat 0) puis une pierre de prière d'at
 potion seule (résultat 2), obtient le devis puis raffine 100 Breath Elemental Stone en 10 Gale Elemental Stone
 (recette 4013, 5000 pièces), refait la recette par son identifiant (op 6), est refusé sans ingrédients
 (résultat 1), puis raffine une White Wing Dagger et ses pierres (recette 183) en dague à une option.
+
+```bash
+ARCHCORE_CONF_DIR=config/test archcore sim heroic [compte] [mdp] [personnage]
+ARCHCORE_CONF_DIR=config/test archcore sim divide [compteA mdpA persoA compteB mdpB persoB]
+ARCHCORE_CONF_DIR=config/test archcore sim dispel [compte] [mdp] [personnage]
+ARCHCORE_CONF_DIR=config/test archcore sim ignore [compte] [mdp] [personnage]
+ARCHCORE_CONF_DIR=config/test archcore sim rune [compte] [mdp] [personnage]
+ARCHCORE_CONF_DIR=config/test archcore sim trigger [compte] [mdp] [personnage]
+```
+
+Compétences et objets (`tools/sim/competences.rs`, GmTest, compte MJ ; compétences et objets posés en base puis
+retirés). `sim heroic` passe aux niveaux 89, 100 et 120 et lit les points héroïques (facteurs « dirt », indice 7 :
+0, 21, 71), gagne 300 points de charisme par `/charisma 300` (statut 4) et les relit après reconnexion.
+`sim divide` donne Martyr's Mark niveau 7 à GmTest, forme un groupe avec SimA, lance la compétence (effet sur les
+deux) ; un Ver vert frappe SimA, GmTest prend 40 % du coup (AGPMCHARACTER op 1). `sim dispel` pose Blade Sting
+niveau 10 sur un Ver vert, puis Antimagic (niveau 100 pour ses 500 PM) le lui retire (AGPMSKILL op 5) bien avant
+ses 33 s. `sim ignore` sertit en base une pierre d'eau dans une Short Sword : contre un ver résistant à 50 %, la
+part d'eau d'un coup vaut 3, puis 4 sous Stunner niveau 20 (48 % des résistances ignorées). `sim rune` sertit en
+base une pierre de prière de glace (TID 588) et frappe jusqu'au déclenchement de Cold Prayer Stone <Small>
+(AGPMSKILL op 8, dégâts de glace, puis op 4 : ralentissement). `sim trigger` donne à l'épée l'option 5658
+(28 % d'étourdir 3 s) et frappe jusqu'à un ver étourdi (champ 17), état levé 3 s plus tard.
 
 ## Test des extensions ArchRust
 

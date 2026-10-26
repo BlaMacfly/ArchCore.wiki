@@ -329,11 +329,19 @@ Stored in `character_items.option_tids`.
 - **Effect**: the server adds the options of worn equipment to the character's factors. Each column targets a
   factor (min and max damage of an attribute, defense in points or rate, max HP and MP, accuracy, stats, attack
   range and speed, movement speed); `PointType` 0 adds the value, 1 applies it as a percentage of the total,
-  as `ATK_Speed_bonus`, `Movement_Run_bonus` and `*_Percent` always do. Triggered columns (Critical, skill_*,
-  bonus_*, Ignore_*, on_hit_*…) are not applied yet.
+  as `ATK_Speed_bonus`, `Movement_Run_bonus` and `*_Percent` always do.
 - **Linked options**: a unique item lists option groups (`Link_id` in itemdatatable.txt, separated by ";"); for
   each group the wearer gets the option whose `Level_min` ≤ their level ≤ `Level_max`. Nothing is sent: the
   client finds them itself for the tooltip.
+- **Triggered options** (`skill_type` column, read by `Archonia.exe` with no client-side computation): 1 critical
+  hit (chance `skill_rate`, damage `Critical` as a percentage of a normal hit; without a chance, `Critical` adds to
+  critical damage; without `skill_type`, `Critical` alone is a chance), 2 stuns the target of a landed hit (chance,
+  `stun_time`, or else `duration`, in ms), 3 turns a received hit into HP (chance, share `damage_convert_hp`),
+  4 regeneration (`regen_hp`, `regen_mp` every 10 s, in combat too), 5 wounds the target (chance; damage from the
+  column of its element every second for `dot_damage_time`, which overrides `duration`; this damage is not added
+  to the factors), 6 evasion (`evade_rate`: chance to avoid a monster hit, result 7). `Ignore_Physical_Defense_Rate`
+  and `Ignore_Attribute_Defense_Rate` add to the ignored defense (Skills section). The stun goes out in the
+  monster's state (AGPMCHARACTER op 1, field 17), the wound in its HP (op 1); no effect packet announces them.
 
 ## Item conversion (types 0x16 and 0x38, AgpmItemConvert and AgpmEventItemConvert)
 
@@ -376,8 +384,14 @@ AGPMITEMCONVERT (2 flag bytes): 0 op, 1 CID, 2 item IID, 3 IID of what converts 
   lost, 12 item destroyed. The rune is used up either way. A set rune gives the wearer the options of its
   `OptionTID` (itemdatatable.txt). A rune sent with op 4 is recognised by its table and handled as a rune.
 
-Not handled yet: runes that grant a skill (`Skill_Name`), Archonia's ice, lightning and venom stones and stat
-stones (`Spirit Type` 6 to 8 and 100 to 106, refused by the client).
+- **Skill runes**: the ice, lightning and poison prayer stones (`Skill_Name`, `Skill_Level`, `Skill_Rate` of
+  itemruneattributetable.txt; the client links the skill by its name) cast their skill on the target of a landed
+  normal hit, with the `Skill_Rate` chance (4 to 6 %): AGPMSKILL **op 8** (caster = player, skill TID, the
+  level's fixed elemental damage minus the target's resistance), then **op 4** for the level's effect (Cold Prayer
+  Stone: 15 % slow for 5 s; Lightning: stunned 3 s; Deadly Poison: poison every 3 s for 30 s).
+
+Archonia's stones: the client's check (`Spirit Type` 1 to 5, rank 1 to 5) refuses the poison (6), lightning (7),
+ice (8) and stat (100 to 106) stones, which have no `Rank`; ArchCore refuses them too (op 7, result 2).
 
 ## Refining (types 0x4B and 0x3F, AgpmRefinery and AgpmEventRefinery)
 
@@ -551,9 +565,43 @@ Skill"…) comes with the normal hits that land, with the `skill_rate` chance. T
 the original server cast these skills: ArchCore casts each one as soon as it is ready. Midas (TID 40, AI 403)
 thus casts Insanity (181) every 6 s.
 
-Still to do: ignored defense (bits 4 and 8 of `reflect_melee_attack`), skill criticals, dispels, damage
-sharing (`divide`: Divine Protection, Martyr's Mark); earning heroic and charisma points, which heroic skills
-also require.
+**Ignored defense.** Bits 4 and 8 of `reflect_melee_attack` (beyond the exact values 1 and 2) make the wearer's
+hits ignore, while the effect lasts, part of the target's physical defense (Lethal Attack, Paint With Blood) or
+elemental resistances (Stunner, Testament); the amounts come from `Skill_Const2.txt`
+(`ignore_physical_defence_percent2`, `ignore_attribute_defence_percent2`, imported with the `SKILL_CONST.txt`
+levels under the `percent2.` prefix), plus the equipment's `Ignore_*_Defense_Rate` options. Monsters' elemental
+resistances (`Magic Res.`, `Water Res.`… in `CharacterDataTable.txt`, 100 % at most) now reduce the elemental part
+of players' hits and skills. Stunner level 20 (48 %) thus raises the water part of a hit against a Green Worm
+(50 %) from 3 to 4.
+
+**Damage sharing.** The `divide` column of `SKILL_SPEC.txt` (bits read from `Archonia.exe`'s parser, meaning from
+the tooltips): 1 elemental damage, 2 physical damage, 4 absorbed by summons, 8 heroic damage, 16 taken by the
+caster. Divine Protection (17) and Martyr's Mark (18), party skills, put an effect on their caster and the nearby
+party members: while it lasts, each monster hit taken by a member makes the caster, when in game and alive, take
+`divide_rate` percent (10 to 50) of its elemental or physical part (the client shows "Party Damage Absorption
+Rate"). The caster loses those HP (AGPMCHARACTER op 1, result factors) and may die from them. Dangerous Position
+(8, heroic damage) and Crown of Madness (6, summons) have nothing to share in ArchCore.
+
+**Dispels.** The `dispel_magic` column (modulo 10000; 10000 and more: repeated dispel): 2 (exact value) debuffs,
+4 stuns, 8 slows, 16 every effect, 32 invisibility, 64 effects with a special state. A friendly skill dispels its
+targets (Assistance and Disentangle, `target` 10, can aim at another player in range), an offensive one the
+monster it hits (Antimagic) and also its caster when the hundreds of `target` are 1 (Bow of Meditation). Cure
+(10002) leaves an effect that, every `interval` ms and with the `skill_rate` chance, removes its wearer's debuffs.
+Each removed effect goes out in AGPMSKILL **op 5**; passives stay.
+
+**Heroic points and charisma.** Heroic points ("dirt" factors, index 7) are earned with levels: 1 at level 90, then
+2 per level up to 110 and 3 up to 120 (71 in all), minus the `require_heroic_point` of the learned levels. Charisma
+is status factor 4, in raw points (0 to 1,000,000, `characters.charisma`); `Archonia.exe` holds no rule to earn it:
+the original server gave it in player-versus-player fights and, under the `MobCharismaDrop` and `PVPCharismaDrop`
+region rules of `iniRegionPerculiarity.xml` read by the client, on monsters; Archonia's file enables none and gives no
+amount. Earning it therefore waits for player-versus-player fights; meanwhile ArchCore's own `/charisma` command
+grants it (rate `Rate.Charisma` and the `bonus_charisma_add_rate` bonus of the effects that apply to that gain:
+Charisma Double yes, Boss Additional Charisma only on a boss), and learning or upgrading
+a heroic level spends it (`require_charisma_point`), as the client's rollback shows. Without enough heroic points or
+charisma, learning answers 6 or 7 (codes of the client's check, which its window does not show: a system message
+comes with them) and upgrading (op 3, field 5) 3 or 4 (1 money, 2 skill points), which the client shows.
+
+Still to do: skill criticals.
 
 ## Teleport portals (type 0x31, AgpmEventTeleport)
 
@@ -572,6 +620,20 @@ object), CID, point name (CP949, 33 bytes), position, disabled points.
 
 The player lands on a circle of radius `RadiusMin`..`RadiusMax` around the object carrying the arrival
 point, at the first of eight points 45° apart (from a random angle) that is not on blocked ground.
+
+**Player-versus-player zones.** The 19 `RegionType=1` points (all `SpecialType=1`): guild arena, Battle
+Square, dungeon rooms and entrances. In Archonia (AgcmUIEventTeleport):
+
+- picking such an arrival opens the `TELEPORT_ConfirmPvPZone` box (OK / Cancel); OK sends op 0;
+- from such a point, the list only offers "Return" (`Teleport_ReturnOnly`), which sends **op 7** (event,
+  CID). The AgpmEventTeleport module records on the character the departure point of each successful trip;
+  ArchCore brings the player back there (free of charge), or to the bound village if there is none (after a
+  reconnection, for instance). Op 7 is ignored from a point that is not `SpecialType=1`.
+
+**Refusals.** The client does not send op 4 in combat mode (10 s after the last hit given or taken, or an
+offensive skill): `Teleport_CombatMode` message in the chat; nor while transformed (character field 18):
+`Teleport_TransformChar`. ArchCore likewise ignores ops 0, 4 and 7 from a dead player or one in combat. A
+cancelled departure is reported by **op 2** (closes the loading screen).
 
 ## Bank (types 0x36, 0x04 and 0x02)
 
@@ -597,7 +659,7 @@ paid from the money carried, at the `bankslotprice.txt` price (1,000,000 coins f
 next ones, cannot be bought with gold). The server answers AGPMCHARACTER op 1 (money in field 8, extra pages
 in field 23) and system message 30 (page added), or 29 when the bank already has its 4 pages.
 
-## Guilds (types 0x15 and 0x39, AgpmGuild and AgpmEventGuild)
+## Guilds (types 0x15, 0x39 and 0x54, AgpmGuild, AgpmEventGuild and AgpmGuildWarehouse)
 
 AGPMGUILD (0x15, 4 flag bytes) has 25 fields: op, CID (or a system message code), guild name (32), master or
 player (48), 8 × INT32, rank, creation date (INT64), size, union, password (12), notice, status, wins, draws,
@@ -618,19 +680,119 @@ online), guild mark (TID, colour), winner. Ranks: 1 member, 2 join request, 3 le
 | 8 | ← | Link of a character (CID) to its guild, with its member: on entering the world, to the other members (online, offline) and to players who see it |
 | 9 | ↔ | Notice (field 10), by the master or sub-master |
 | 10 | ← | System message: code (field 1), texts (2, 3), number (4, first of 8) |
+| 7 | ↔ | Enlarging by the master of a guild of at least 20 members: next size (field 7, next ten) at the `guildmaxmember.txt` price; the new size goes to the whole guild |
+| 28 | ↔ | Guild list: requested page (field 21, GUILD_LIST mini, page in field 1) or searched guild (field 2); answer: searched name (2) and GUILD_LIST (total, page, count as INT16, 19 GUILD_LIST_ITEM entries) |
+| 32, 33 | ↔ | Guild mark (fields 22 TID and 23 colour) chosen by the master of a guild of 10 members; 33 buys it even though another guild has the same mark; broadcast to the guild, and the links (op 8, fields 22-23) to players who see its members |
+| 48 | ↔ | Sub-master and handover; only the op is a field, the rest is raw (see below) |
+| 11, 12 | ← | Guild status (field 11: 0 none, 1 battle declared, 2 getting ready, 3 battle); record (12 wins, 13 draws, 14 losses, 15 points), on entering the world and after each battle |
+| 13 | ← | Battle in progress (field 17, GUILD_BATTLE mini packet), on entering the world |
+| 15 to 20, 24 | ↔ | Guild battle: challenge, acceptance, refusal, cancel request, answer, surrender (see below) |
+| 21, 22, 23, 25 | ← | Battle start, clock (every second), score, result |
+| 34 to 43 | ↔ | Alliances and hostilities: requests, answers, leaving, truce (see below) |
+| 44, 45 | ← | Details of the allies, of the hostile guilds (field 21, GUILD_LIST: at most 3 entries per packet) |
 
 Creating a guild takes level 20 and the price of the first `guildmaxmember.txt` row (50 places for
 10,000 coins). Codes used: 0 name taken, 1 level, 2 money (number: price), 4 characters, 5 already a
 member, 6 guild full, 7 cannot join, 8 cannot leave (master), 9 master only, 10 wrong password, 11 created,
-12 disbanded, 13 joined, 14 refused, 15 left, 16 kicked, 17 player already in a guild, 48 join request,
-50 leave request.
+12 disbanded, 13 joined, 14 refused, 15 left, 16 kicked, 17 player already in a guild, 44 not enough gold to
+enlarge, 45 not enough skulls, 47 searched guild not found, 48 join request, 50 leave request, 56 to 59 guild
+mark (skulls, gold or cash, missing background, same mark as another guild: only 59 has a message in
+Archonia, which then offers op 33).
+
+**Guild list** (Archonia's FUN_140203630). Guilds are taken in creation order, 19 per page; an empty page gets
+no answer. Entry: name, master, sub-master, level, ranking, members, size, (unknown), mark (TID, colour),
+battle points; Archonia writes 0 for the level and the unknown field, and the ranking comes from an
+unidentified guild value: ArchCore sends 0. A search returns the page holding the guild.
+
+**Guild mark** (guildmark.txt, `FUN_1402050f0`). TID = background | pattern << 8 | symbol << 16 (item numbers),
+colour = a colour index per layer at the same shifts. The price is the sum of the chosen items, in gold and in
+cash; a background is required.
+
+**Sub-master and handover (op 48).** Archonia's packet: header, flags 1, op 48 at +0x17, sub-op at +0x18, then a
+structure; size = structure + 1, 0x6B footer.
+
+| Sub-op | Way | Size | Content |
+|---|---|---|---|
+| 2 | → | 0x80 | +0x19 sender, +0x4a member, +0x7c rank (11 appoint sub-master, 1 remove that rank) |
+| 3 | ← | 0xa0 | +0x19 guild, +0x4a master, +0x6b member, +0x9c rank: the member confirms |
+| 4 | → | 0x84 | +0x19 guild, +0x4a self, +0x7c rank, +0x80 answer (1 accepts) |
+| 5 | → | 0x7b | +0x19 sender, +0x4a sub-master: handover |
+| 6 | ← | 0x9c | +0x19 guild, +0x4a master, +0x6b sub-master: the sub-master confirms |
+| 7 | → | 0x80 | +0x19 guild, +0x4a self, +0x7c answer |
+| 8 | ← | 0x70 | +0x19 guild, +0x3a member, +0x6c new rank (1, 10 master, 11 sub-master), to the whole guild |
+
+As with Archonia's buttons: only the master appoints; the member is level 20, online, and the guild has no
+sub-master (or it is the sub-master, to remove that rank); handover only goes to the online sub-master, outside
+guild battles. On handover the former master gets rank 1, then the sub-master rank 10.
 
 On entering the world, the member gets its guild (op 0), each member (op 3) and its link (op 8). Guild
 managers (12 NPCs) carry function 23, with no data; AGPMEVENTGUILD (0x39): op 0 (event) ← op 1 (grant, the
 client opens guild creation). Chat: type 3 goes to the guild members, type 4 to the party members.
 
-Not done yet: guild battles, alliances and hostilities, guild marks, sub-master and handover, enlarging, guild
-list, guild warehouse.
+**Guild battles** (Archonia: FUN_14084de70, FUN_14084ebd0, FUN_14084f610, FUN_14084f400). GUILD_BATTLE mini
+packet (field 17, flags 2): enemy guild, enemy master, acceptance, delay, start (seconds), type, duration (s),
+fighters, clock, score, enemy score, gain, enemy gain, result, round. Only masters act. Challenge (op 15:
+enemy guild; type 0 points, 1 knockout, 2 master's death, 3 group survival, 4 individual survival; duration
+from 5 to 120 minutes; fighters for types 3 and 4): both guilds have 10 members and 100 levels in total
+(codes 20 to 23; the required number is the first of the eight numbers, the second one for 22 and 23), are not
+in a battle (24, 25), the enemy master is online (26) and does not refuse guild battles (option 0x04: code 43).
+The enemy master gets op 15, the challenger code 28 and status 1; without an answer within 60 seconds, the
+request lapses. Refusal (op 17): code 30. Acceptance (op 16): status 2 and GUILD_BATTLE to both guilds; the
+battle starts `Guild.BattleReadySeconds` later (op 21, status 3), then the clock (op 22) goes out every
+second. Cancelling (op 18, then 19 or 20; code 33 when refused): impossible less than a minute before the start
+(code 31). During the battle, members of both guilds can hit each other; each enemy killed is worth a point
+(op 23). End: when the time is up (scores compared), "GG" surrender (op 24, refused before the start: code 35;
+results 4 and 5), death of the enemy master (type 2) or no enemy fighter left standing (types 3 and 4,
+fighters: the members online at the start, within the chosen limit). Op 25 (1 win, 2 draw, 3 loss) and record
+(op 12), saved in `guild`. A guild in a battle cannot be disbanded (code 41).
+
+**Alliances and hostilities** (Archonia: FUN_140202390 to FUN_140203130, FUN_140605a40 to FUN_140606630,
+callbacks FUN_1408cc440, FUN_1408cbbf0, FUN_1408cc1c0, FUN_1408cbb00, FUN_1408cb2f0, FUN_1408cba20,
+FUN_1408cb890, FUN_1408cbd20, FUN_1408cb400). Fields: guild (2), name (3), date (6), role (11), other guild (17:
+GUILD_BATTLE mini packet reduced to its field 0); 37 and 43 also carry the CID (1). Only masters act.
+
+| Op | Dir. | Content |
+|---|---|---|
+| 34 | → | Alliance request: 2 own guild, 3 own name, 17 the target guild; ← to the target master: 2 its guild, 3 requesting master, 17 the requesting guild |
+| 35, 36 | → | Refusal (code 0x44 to the requester), acceptance; ← 36 to every guild of the alliance: 17 the ally, 6 joining date, 11 role (2 founder, 1 other) |
+| 37 | ↔ | Leaving the alliance (17 = own guild); ← 37: 17 the leaving guild, 3 the new founder when the founder leaves |
+| 38, 39, 40 | ↔ | Hostility declaration, refusal (0x52), acceptance; ← 40 to both guilds: 17 the hostile guild, 6 date |
+| 41 | ↔ | Truce request, forwarded to the target master like op 38; Archonia refuses it with op 39 (0x57) |
+| 43 | ↔ | Truce accepted; ← 43 to both guilds: 17 the other one |
+
+An alliance has a founder and at most 3 other guilds (the client keeps no more, FUN_1401ff510); 20 members are
+required on both sides (0x41, 20 written by Archonia; 0x42), 10 for a hostility (0x4f; 0x50); at most 5
+hostilities (0x4d). A guild already in another alliance, or hostile, cannot be invited (0x3c); only the founder
+invites (0x3d); 0x3e already allied, 0x40 target master offline, 0x43 waiting, 0x46 alliance made (0x4a and the
+newcomer's name to the other allies), 0x47 left, 0x48 and the leaving guild's name to the others, 0x49 alliance
+dissolved (a single guild left); 0x4b hostility impossible (ally, target guild at 5 hostilities), 0x4c already
+hostile, 0x4e target master offline, 0x51 waiting, 0x54 hostility declared, 0x55 truce impossible, 0x56
+waiting, 0x59 truce made. A request without an answer lapses after a minute. A master who refuses guild
+relations (option 0x40: the client then does not show the question) is not asked: 0x3c or 0x4b to the
+requester. On entering the world, the member gets op 36 for each ally, op 40 for each hostile guild and their
+details (44, 45). Disbanding a guild removes it from its alliance and ends its hostilities. What hostility allows
+in combat is not established by the client: ArchCore does nothing with it for now. Alliance chat ("[Union]"):
+not done yet.
+
+**Guild warehouse** (Archonia: AgpmGuildWarehouse FUN_140309ad0, receiving FUN_140309e50; AgcmUIGuildWarehouse
+FUN_1405fca70 and following; AgcmEventGuild FUN_1406a6740). Bank keepers also carry function 35, with no data
+(dialog button `sysstr` 611): AGPMEVENTGUILD op 2 (event, CID) ← op 3 (grant), then the client sends op 1 of packet
+**0x54** (flags 2: 0 op, 1 CID, 2 money as INT64, 3 extra pages, 4 IID, 5 page, 6 row, 7 column, 8 result).
+
+| Op | Dir. | Content |
+|---|---|---|
+| 1 | → | Opening; ← the items (AGPMITEM op 0, status 53, cell in field 7), op 0 (money, extra pages) and op 1 (result 2: the window opens) |
+| 2 | → | Closing (the player moved more than 149 away from where it was opened) |
+| 3, 4 | → | Money deposited, withdrawn (field 2); ← the character's money (AGPMCHARACTER op 1) and op 0 to those who have the window open |
+| 5 | → | Bag item deposited (4 IID, 5 to 7 cell); ← AGPMITEM op 2 with status 53, op 0 to the others |
+| 6 | → | Item taken back (3 target status: 2, 4 IID, 5 to 7 cell, -1: chosen by the server); ← AGPMITEM op 2 with status 2, op 1 to the others |
+| 7 | ↔ | Expansion: Archonia asks 999,999,999,999 coins, ← result 4 (`GWARE_NOT_ENOUGH_MONEY`) |
+
+Grid: 4 pages of 7 rows × 4 columns, the first one open. Rights (Archonia's masks, FUN_14030b830): the master has
+them all (0x1f), the other members deposit items and money (5). 10 members are required (AgpmGuild code 0x5f,
+`Guild_Store_Member_Fail`); a guild whose warehouse holds items or money cannot be disbanded (0x60,
+`Guild_Destory_Keep_Fail`). The warehouse is loaded when first opened; its items are `character_items` rows with
+stored status 3 and `guild_id`.
 
 ## Parties (types 0x08 and 0x09, AgpmParty)
 
@@ -746,6 +908,28 @@ A type of ArchCore's own. The original client only dispatches types 0x01 to 0x77
 an ArchRust client uses it after the handshake to negotiate its extensions (`HELLO` / `HELLO_ACK`) and
 then exchange AddOn messages. The server never sends one to a connection that did not send `HELLO`.
 Full specification: [[ArchRust extensions|EN-ArchRust-extensions]].
+
+## Automatic reconnection (type 0x63, AgpmReconnect)
+
+AGPMRECONNECT (4 flag bytes): op, CID, name (CHAR[48]), account (CHAR[1024]), password (CHAR[1024]), key,
+agreement. The original client (AgcmReconnect):
+
+- keeps the key of every **op 2** received (non-zero field 5). ArchCore sends one, picked at random, at the
+  end of the world entry (agreement 0);
+- when the world connection is lost with the character in game: opens `UI_ReconnectHold`
+  (`ReconnectingServerShow`), retries the world address every 5 s for 60 s and shows "Attempting to
+  reconnect to the game server...";
+- once connected, sends **op 1** (CID, name, account, password, key) instead of the normal entry (type 0x03
+  op 2);
+- on an **op 2** with agreement 1 (field 6), resumes the game on the new connection, keeps the new key and
+  closes the window; after 60 s, gives up ("Failed reconnecting to the server.").
+
+ArchCore keeps a player whose connection drops in the world, standing still (60 s, the client's delay). A
+valid resumption (key, CID, name and account; the password is not checked) attaches the character to the new
+connection, sends op 2 with a new key and agreement 1, then sends again what the player sees (NPCs,
+monsters, players and ground items removed and sent again, position and factors). A refused resumption
+closes the connection. After the delay, the character leaves the world as on a disconnection; a new entry
+through the login server replaces it at once.
 
 ## Known types
 
