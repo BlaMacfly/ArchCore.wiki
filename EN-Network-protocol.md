@@ -331,6 +331,9 @@ Stored in `character_items.option_tids`.
   range and speed, movement speed); `PointType` 0 adds the value, 1 applies it as a percentage of the total,
   as `ATK_Speed_bonus`, `Movement_Run_bonus` and `*_Percent` always do. Triggered columns (Critical, skill_*,
   bonus_*, Ignore_*, on_hit_*…) are not applied yet.
+- **Linked options**: a unique item lists option groups (`Link_id` in itemdatatable.txt, separated by ";"); for
+  each group the wearer gets the option whose `Level_min` ≤ their level ≤ `Level_max`. Nothing is sent: the
+  client finds them itself for the tooltip.
 
 ## Item conversion (types 0x16 and 0x38, AgpmItemConvert and AgpmEventItemConvert)
 
@@ -376,6 +379,29 @@ AGPMITEMCONVERT (2 flag bytes): 0 op, 1 CID, 2 item IID, 3 IID of what converts 
 Not handled yet: runes that grant a skill (`Skill_Name`), Archonia's ice, lightning and venom stones and stat
 stones (`Spirit Type` 6 to 8 and 100 to 106, refused by the client).
 
+## Refining (types 0x4B and 0x3F, AgpmRefinery and AgpmEventRefinery)
+
+Recipes from `RefineryItem2.txt`, the table `Archonia.exe` reads (5,731 recipes, imported into `client_table`;
+otherwise the original server's `refineryrecipetable.txt`). A recipe is recognised by its ingredients
+(`Resource TID`, `Resource Count`), in any order; its `MakeItem Total` rows are equally likely outcomes (item
+and count made, bonus item, number of options `Item Option Min/Max` and sockets `Socket Inchant Min/Max` of the
+item made); `Combine Use Price` is its gold price.
+
+- **Opening**: AGPMEVENTREFINERY op 0 (event, CID) on a world object with function 26 (the alchemy sphere of
+  the `obj*.ini` files, not an NPC); op 1 grants it, the client opens `UI_Refinery`.
+- **AGPMREFINERY** (2 flag bytes): 0 op, 1 CID, 2 recipe id, 3 IIDs of the grid's 20 cells (INT32[20], 0 = empty
+  cell), 4 result, 5 TID made, 6 price (INT64).
+  - **op 5 → op 5, quote**: the grid names a recipe, the server returns its price in field 6.
+  - **op 2, refine the grid**: the grid's items, whole, are the ingredients.
+  - **op 6, refine a recipe**: id in field 2, ingredients taken from the inventory's stacks.
+  - **op 1, result**: 0 success (TID made in field 5), 1 missing ingredients, 2 items without a recipe,
+    4 not enough gold, 5 inventory full. The client shows uimessage's `REFINE_*_ITEM`.
+- **Item made**: equipment gets options (between `Item Option Min` and `Max`, rolled like loot options) and
+  sockets (`Socket Inchant Min`/`Max`), or those of a new item; it keeps from the equipment supplied (the same
+  model, otherwise the first) its reinforcement, sockets, set items and options according to the `Keep
+  Reinforcement Level`, `Keep Item Socket Count`, `Keep Socketed Items` and `Keep Item Options` columns. The
+  "failure" outcome (`MakeItem IsFail`) makes its item like the others: the client does not read the column.
+
 ## Potions and regeneration (types 0x04 and 0x02)
 
 The client uses an item with AGPMITEM **op 3** (field 2 = IID). A potion is a usable item (`ItemType` 1 in
@@ -387,6 +413,17 @@ again (AGPMCHARACTER op 1, field 7) to the player and to those who see them.
 
 Out of combat (no hit dealt or received for 10 s), a living player regains every 10 s 1.5% of their max HP
 and MP, plus their recovery rate, plus 5; the new factors are sent the same way.
+
+### Automatic use (type 0x14, AgpmUIStatus)
+
+Two `PointScrollBar` sliders laid over the HP and MP gauges of `UI_CharInfo` (`CONTROL_9745`,
+`CONTROL_24256`, "Use Life Potion Automatically") set a threshold in percent (position × 100): the client
+drinks the potion of the bar's life or mana slot when the gauge falls below it. The server only keeps the
+settings (table `character_ui_status`): potions and thresholds come in AGPMUISTATUS **op 1** (fields 6 and
+7: life and mana potion TIDs; 9 and 10: thresholds), the helmet in op 3 (field 8); only the fields present
+change. On world entry it sends everything back in **op 0**. Archonia's layout, 2-byte flags:
+`INT8 INT32 PACKET[50] INT8 PACKET MEMORY_BLOCK INT32 INT32 INT8 INT8 INT8 MEMORY_BLOCK` (operation, CID,
+shortcut bar, changed slot, its content, encoded bar, potions, helmet, thresholds, encoded cooldowns).
 
 ## Teleport scrolls (type 0x04)
 
@@ -715,7 +752,8 @@ Full specification: [[ArchRust extensions|EN-ArchRust-extensions]].
 | 0x3B | Skill master | 0x36 | Bank |
 | 0x31 | Teleport portals | 0x15 | Guilds |
 | 0x39 | Guild manager | 0x16 | Item conversion |
-| 0x38 | Blacksmith (conversion) | | |
+| 0x38 | Blacksmith (conversion) | 0x4B | Refining |
+| 0x3F | Alchemy sphere (refining) | | |
 | 0x07 | Trading between players | 0x3E | NPC quests |
 
 Full schemas for the 86 modules are in `data/re/packet-schemas.json`.
