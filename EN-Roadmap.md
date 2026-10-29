@@ -146,13 +146,13 @@
   simulator on 28 October 2026 (`archlord` and `tax` scenarios), to be confirmed in game; skill 472 Evil Light (summon
   kind 7) and the guards' Archon item remain to be established, removed skills only leave the client's bar on
   reconnection.
-- ArchRust client (`client` branch): combat (attacking, hits, death, resurrection, loot), parties, other
+- ArchRust client ([own repository](https://github.com/BlaMacfly/ArchRust)): combat (attacking, hits, death, resurrection, loot), parties, other
   players, inventory and equipment, NPCs (dialog, shop, bank and buying pages, quests), skills (trainers,
   casting, shortcut bar), teleport portals (original window and loading screen, confirmation of player-versus-player zones, "Return",
   refusal in combat), automatic reconnection (`UI_ReconnectHold` window, 60 s), guilds (registrar, creation,
   disbanding and guild windows, members, guild name above heads) and guild and party chat, whispers (private bar, `/w`, `/r`, guild
   window button), graphics and sound resource packs (enabled,
-  ordered and checked from the Options; see the [guide](https://github.com/BlaMacfly/ArchCore/blob/client/ArchRust/docs/RESOURCE-PACKS.en.md)), original Archonia windows instead of the temporary ones (confirmations, stack split,
+  ordered and checked from the Options; see the [guide](https://github.com/BlaMacfly/ArchRust/blob/main/docs/RESOURCE-PACKS.en.md)), original Archonia windows instead of the temporary ones (confirmations, stack split,
   buying, bank, party, main menus, character select and creation, options), movement speed like Archonia (the
   GM's `/speed` visible), potions drunk automatically below the gauge sliders' threshold, GFX, Display and
   Function options wired, AddOns that can be toggled, client texts in the chosen language; verified against ArchCore by headless runs and screenshots of the graphical client, to confirm in game.
