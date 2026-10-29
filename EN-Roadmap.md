@@ -146,6 +146,17 @@
   simulator on 28 October 2026 (`archlord` and `tax` scenarios), to be confirmed in game; skill 472 Evil Light (summon
   kind 7) and the guards' Archon item remain to be established, removed skills only leave the client's bar on
   reconnection.
+- Server-side anti-cheat (`world/anticheat.rs`, no client-side check): positions sent by the client bounded by a
+  distance credit (current run speed × `AntiCheat.SpeedTolerance` + `AntiCheat.MoveSlack`, up to 5 s of lag), valid
+  position sent back beyond it; server teleports, entering the world and reconnection as starting points, GMs exempt;
+  normal hit rate bounded after a target change or a resume; packet rate per connection
+  (`AntiCheat.MaxPacketsPerSecond`), floods disconnected; `log_anomaly` table, `log`, `kick` or `ban` sanctions beyond a
+  threshold, `/anomalies`, `/move x,z "name"` to place a player. Duplication audit: refining with the same item listed
+  twice (ingredients counted twice) closed; trade cancelled if an offered item changed since it was offered, unlocking
+  also unlocks the partner, a request cannot be accepted by its author; offered items can no longer be converted, sold,
+  refined or put in the guild warehouse; ground gold beyond the cap left on the ground; second world entry on one
+  connection. Validated with the simulator on 29 October 2026 (`cheat` scenario, and the existing ones), to be confirmed
+  in game.
 - ArchRust client ([own repository](https://github.com/BlaMacfly/ArchRust)): combat (attacking, hits, death, resurrection, loot), parties, other
   players, inventory and equipment, NPCs (dialog, shop, bank and buying pages, quests), skills (trainers,
   casting, shortcut bar), teleport portals (original window and loading screen, confirmation of player-versus-player zones, "Return",
